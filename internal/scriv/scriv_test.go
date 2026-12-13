@@ -39,6 +39,14 @@ func TestRTFScrivenerQuirks(t *testing.T) {
 	}
 }
 
+func TestRTFStripsScrivenerStyleTags(t *testing.T) {
+	in := `{\rtf1\ansi <$Scr_Ps::0>Author's Note: hi <!$Scr_Ps::0>\par Next <$Scr_Cs::12>word<!$Scr_Cs::12>.\par}`
+	want := "Author's Note: hi\nNext word."
+	if got := RTFToText([]byte(in)); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestIsDefaultTitle(t *testing.T) {
 	for _, s := range []string{"", "  ", "Untitled", "Untitled Document", "untitled folder", "New Folder", "Untitled Document 2"} {
 		if !IsDefaultTitle(s) {

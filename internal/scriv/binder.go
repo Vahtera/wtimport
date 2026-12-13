@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"github.com/Vahtera/wtimport/internal/tree"
 )
 
 // Options controls what is imported.
@@ -18,22 +19,12 @@ type Options struct {
 	KeepEmpty bool
 }
 
-// Node is one entry of the imported manuscript: a folder (chapter) or a text
-// document (scene).
-type Node struct {
-	Title    string
-	Folder   bool
-	Text     string // scenes only
-	Children []*Node
-}
-
-// Result is the imported manuscript. Root is the Draft folder itself; its
-// Children are the top-level chapters/scenes.
-type Result struct {
-	Root     *Node
-	Author   string // the project's author, as stored by Scrivener
-	Warnings []string
-}
+// Node and Result are the source-neutral manuscript types. Result.Root is the
+// Draft folder itself; its Children are the top-level chapters/scenes.
+type (
+	Node   = tree.Node
+	Result = tree.Result
+)
 
 type project struct {
 	Author string `xml:"Author,attr"`
@@ -49,12 +40,9 @@ type item struct {
 	Children []item `xml:"Children>BinderItem"`
 }
 
-// Scrivener's own names for items that were never renamed.
-var defaultTitle = regexp.MustCompile(`(?i)^\s*(untitled( (document|folder|text))?|new (folder|text|document))?( \d+)?\s*$`)
-
 // IsDefaultTitle reports whether title is empty or one of Scrivener's own
 // names for an item that was never renamed.
-func IsDefaultTitle(title string) bool { return defaultTitle.MatchString(title) }
+func IsDefaultTitle(title string) bool { return tree.IsDefaultTitle(title) }
 
 type loader struct {
 	dir  string

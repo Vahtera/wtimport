@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Vahtera/scriv2wordterm/internal/scriv"
-	"github.com/Vahtera/scriv2wordterm/internal/wtformat"
+	"github.com/Vahtera/wtimport/internal/tree"
+	"github.com/Vahtera/wtimport/internal/wtformat"
 )
 
 // Options controls the Wordterm project that is created.
@@ -31,9 +31,10 @@ type Report struct {
 }
 
 type builder struct {
-	root     string // project folder; "" when previewing
-	write    bool
-	opt      Options
+	root       string // project folder; "" when previewing
+	write      bool
+	keepLayout bool // scene text is stored as given, not re-flowed
+	opt        Options
 	warn     []string
 	outline  []string
 	first    *wtformat.SceneRef
@@ -43,7 +44,7 @@ type builder struct {
 }
 
 // Preview works out what Write would create, without touching the disk.
-func Preview(res *scriv.Result, opt Options) (*Report, error) {
+func Preview(res *tree.Result, opt Options) (*Report, error) {
 	b := &builder{opt: opt}
 	chapters, err := b.build(res)
 	if err != nil {
@@ -58,7 +59,7 @@ func Preview(res *scriv.Result, opt Options) (*Report, error) {
 // Write creates the Wordterm project parent/<name> from the imported
 // manuscript. It refuses to touch an existing folder and removes everything
 // it created if anything fails.
-func Write(res *scriv.Result, parent string, opt Options) (rep *Report, err error) {
+func Write(res *tree.Result, parent string, opt Options) (rep *Report, err error) {
 	name := sanitizeName(opt.Name, "Imported")
 	if err := wtformat.ValidateName(name); err != nil {
 		return nil, err
@@ -105,7 +106,7 @@ func Write(res *scriv.Result, parent string, opt Options) (rep *Report, err erro
 	return b.report(res, dir), nil
 }
 
-func (b *builder) report(res *scriv.Result, dir string) *Report {
+func (b *builder) report(res *tree.Result, dir string) *Report {
 	warnings := append(append([]string{}, res.Warnings...), b.warn...)
 	return &Report{Dir: dir, Outline: b.outline, Chapters: b.chapters, Scenes: b.scenes, Words: b.words, Warnings: warnings}
 }
@@ -113,14 +114,15 @@ func (b *builder) report(res *scriv.Result, dir string) *Report {
 // build creates the top-level chapters. Wordterm allows scenes only inside
 // chapters, so each run of loose documents directly under the Draft folder is
 // gathered into a chapter named after the Draft folder.
-func (b *builder) build(res *scriv.Result) ([]wtformat.Node, error) {
+func (b *builder) build(res *tree.Result) ([]wtformat.Node, error) {
+	b.keepLayout = res.KeepLayout
 	rootTitle := "Manuscript"
 	if t := strings.TrimSpace(res.Root.Title); t != "" {
 		rootTitle = t
 	}
 	var out []wtformat.Node
 	used := map[string]bool{}
-	var loose []*scriv.Node
+	var loose []*tree.Node
 	runs := 0
 
 	flush := func() error {
@@ -150,7 +152,7 @@ func (b *builder) build(res *scriv.Result) ([]wtformat.Node, error) {
 			return nil, err
 		}
 		title := n.Title
-		if scriv.IsDefaultTitle(title) {
+		if tree.IsDefaultTitle(title) {
 			title = fmt.Sprintf("Chapter%d", len(out)+1)
 		}
 		ch := wtformat.Node{IsChapter: true, Name: uniqueName(sanitizeName(title, "Chapter"), used)}
@@ -166,7 +168,7 @@ func (b *builder) build(res *scriv.Result) ([]wtformat.Node, error) {
 }
 
 // fill creates the folder of the chapter at path and adds kids to ch.
-func (b *builder) fill(ch *wtformat.Node, kids []*scriv.Node, path string) error {
+func (b *builder) fill(ch *wtformat.Node, kids []*tree.Node, path string) error {
 	if b.write {
 		if err := os.MkdirAll(wtformat.ChapterDir(b.root, path), 0o755); err != nil {
 			return err
@@ -188,7 +190,7 @@ func countKinds(kids []wtformat.Node) (chapters, scenes int) {
 	return
 }
 
-func (b *builder) addKids(ch *wtformat.Node, kids []*scriv.Node, path string, chapters, files map[string]bool) error {
+func (b *builder) addKids(ch *wtformat.Node, kids []*tree.Node, path string, chapters, files map[string]bool) error {
 	for _, k := range kids {
 		nCh, nSc := countKinds(ch.Kids)
 		if k.Folder {
@@ -202,7 +204,7 @@ func (b *builder) addKids(ch *wtformat.Node, kids []*scriv.Node, path string, ch
 				continue
 			}
 			title := k.Title
-			if scriv.IsDefaultTitle(title) {
+			if tree.IsDefaultTitle(title) {
 				title = fmt.Sprintf("Chapter%d", nCh+1)
 			}
 			sub := wtformat.Node{IsChapter: true, Name: uniqueName(sanitizeName(title, "Chapter"), chapters)}
@@ -214,11 +216,16 @@ func (b *builder) addKids(ch *wtformat.Node, kids []*scriv.Node, path string, ch
 		}
 
 		title := k.Title
-		if scriv.IsDefaultTitle(title) {
+		if tree.IsDefaultTitle(title) {
 			title = fmt.Sprintf("Scene%d", nSc+1)
 		}
 		name := uniqueName(sanitizeName(title, "Scene"), files)
-		text := formatScene(k.Text, b.opt.Compact)
+		var text string
+		if b.keepLayout {
+			text = formatVerbatim(k.Text)
+		} else {
+			text = formatScene(k.Text, b.opt.Compact)
+		}
 		ref := wtformat.SceneRef{Chapter: path, Scene: name}
 		if b.write {
 			if err := os.WriteFile(wtformat.SceneFile(b.root, ref), []byte(text), 0o644); err != nil {
@@ -257,6 +264,22 @@ func formatScene(text string, compact bool) string {
 		sep = "\n"
 	}
 	return strings.Join(paras, sep) + "\n"
+}
+
+// formatVerbatim keeps the text as written (Markdown lists, blank lines and
+// all) and only tidies it: valid UTF-8, no trailing spaces, no blank lines at
+// the ends, and a final newline.
+func formatVerbatim(text string) string {
+	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\r\n", "\n"), "\uFFFD")
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " \t")
+	}
+	text = strings.Trim(strings.Join(lines, "\n"), "\n")
+	if text == "" {
+		return ""
+	}
+	return text + "\n"
 }
 
 func truncateRunes(s string, n int) string {

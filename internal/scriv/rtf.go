@@ -3,10 +3,15 @@
 package scriv
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 )
+
+// Scrivener leaves style markers such as <$Scr_Ps::0> ... <!$Scr_Ps::0> in
+// the text of documents that use custom styles. The text between them stays.
+var scrivenerTag = regexp.MustCompile(`<!?\$Scr_[A-Za-z0-9_]+::\d+>`)
 
 // Destinations whose content is never visible text.
 var skipDestinations = map[string]bool{
@@ -206,6 +211,7 @@ func RTFToText(data []byte) string {
 
 // cleanText trims trailing spaces on each line and blank lines at both ends.
 func cleanText(s string) string {
+	s = scrivenerTag.ReplaceAllString(s, "")
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Vahtera/scriv2wordterm/internal/scriv"
-	"github.com/Vahtera/scriv2wordterm/internal/wtformat"
+	"github.com/Vahtera/wtimport/internal/tree"
+	"github.com/Vahtera/wtimport/internal/wtformat"
 )
 
 func TestSanitizeAndUnique(t *testing.T) {
@@ -45,7 +45,7 @@ func TestFormatScene(t *testing.T) {
 	}
 }
 
-func scene(title, text string) *scriv.Node { return &scriv.Node{Title: title, Text: text} }
+func scene(title, text string) *tree.Node { return &tree.Node{Title: title, Text: text} }
 
 func readFile(t *testing.T, dir, rel string) string {
 	t.Helper()
@@ -58,13 +58,13 @@ func readFile(t *testing.T, dir, rel string) string {
 
 func TestWriteNested(t *testing.T) {
 	// L1 > L2 > L3 > L4 > L5 > L6 > Deep: one level too deep for Wordterm.
-	deep := &scriv.Node{Title: "L6", Folder: true, Children: []*scriv.Node{scene("Deep", "deep text")}}
+	deep := &tree.Node{Title: "L6", Folder: true, Children: []*tree.Node{scene("Deep", "deep text")}}
 	for i := 5; i >= 1; i-- {
-		deep = &scriv.Node{Title: fmt.Sprintf("L%d", i), Folder: true, Children: []*scriv.Node{deep}}
+		deep = &tree.Node{Title: fmt.Sprintf("L%d", i), Folder: true, Children: []*tree.Node{deep}}
 	}
-	res := &scriv.Result{Root: &scriv.Node{Title: "Manuscript", Folder: true, Children: []*scriv.Node{
+	res := &tree.Result{Root: &tree.Node{Title: "Manuscript", Folder: true, Children: []*tree.Node{
 		scene("Prologue", "A\nB"),
-		{Title: "Part: One", Folder: true, Children: []*scriv.Node{
+		{Title: "Part: One", Folder: true, Children: []*tree.Node{
 			scene("Intro", "first"),
 			scene("intro", "second"),
 			{Title: "Empty custom", Folder: true},
@@ -116,10 +116,10 @@ func TestWriteNested(t *testing.T) {
 }
 
 func TestWriteFlatNamesAndVersion1(t *testing.T) {
-	res := &scriv.Result{Root: &scriv.Node{Title: "Manuscript", Folder: true, Children: []*scriv.Node{
+	res := &tree.Result{Root: &tree.Node{Title: "Manuscript", Folder: true, Children: []*tree.Node{
 		scene("", "title page"), // loose document, no title
-		{Title: "The Old Tome", Folder: true, Children: []*scriv.Node{scene("", "one")}},
-		{Title: "Untitled Folder", Folder: true, Children: []*scriv.Node{
+		{Title: "The Old Tome", Folder: true, Children: []*tree.Node{scene("", "one")}},
+		{Title: "Untitled Folder", Folder: true, Children: []*tree.Node{
 			scene("Untitled Document", "two"), scene("", "three"),
 		}},
 	}}}
@@ -143,9 +143,24 @@ func TestWriteFlatNamesAndVersion1(t *testing.T) {
 	}
 }
 
+func TestWriteKeepLayout(t *testing.T) {
+	res := &tree.Result{KeepLayout: true, Root: &tree.Node{Title: "Cat", Folder: true, Children: []*tree.Node{
+		{Title: "Ch", Folder: true, Children: []*tree.Node{
+			scene("S", "* one  \n* two\n\n\nthree\n\n"),
+		}},
+	}}}
+	rep, err := Write(res, t.TempDir(), Options{Name: "Cat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readFile(t, rep.Dir, "Ch/S.txt"), "* one\n* two\n\n\nthree\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestPreviewAndRefusals(t *testing.T) {
-	res := &scriv.Result{Root: &scriv.Node{Title: "Manuscript", Folder: true, Children: []*scriv.Node{
-		{Title: "Ch", Folder: true, Children: []*scriv.Node{scene("S", "a b c")}},
+	res := &tree.Result{Root: &tree.Node{Title: "Manuscript", Folder: true, Children: []*tree.Node{
+		{Title: "Ch", Folder: true, Children: []*tree.Node{scene("S", "a b c")}},
 	}}}
 	rep, err := Preview(res, Options{Name: "X"})
 	if err != nil {
@@ -166,7 +181,7 @@ func TestPreviewAndRefusals(t *testing.T) {
 		t.Error("the existing project must be left untouched after a refused Write")
 	}
 
-	empty := &scriv.Result{Root: &scriv.Node{Title: "Manuscript", Folder: true}}
+	empty := &tree.Result{Root: &tree.Node{Title: "Manuscript", Folder: true}}
 	if _, err := Write(empty, parent, Options{Name: "Empty"}); err == nil {
 		t.Error("an empty manuscript should be refused")
 	}

@@ -1,5 +1,5 @@
 // Package wtformat is this tool's own copy of the Wordterm project format, so
-// that scriv2wordterm does not depend on Wordterm's source. It mirrors
+// that wtimport does not depend on Wordterm's source. It mirrors
 // Wordterm's internal/project package (format versions 1 and 2) as described in
 // Wordterm's README. If Wordterm's format changes, update this file.
 package wtformat

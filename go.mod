@@ -1,3 +1,3 @@
-module github.com/Vahtera/scriv2wordterm
+module github.com/Vahtera/wtimport
 
 go 1.21
